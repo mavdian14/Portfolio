@@ -30,6 +30,7 @@ import sys
 import uuid
 from dataclasses import dataclass
 
+from app.api.ratelimit import budget_exhausted
 from app.config import Settings, get_settings
 from app.db import repo
 from app.db.session import dispose_engine, get_sessionmaker
@@ -63,16 +64,19 @@ class BatchResult:
     done: int = 0
     requeued: int = 0
     failed: int = 0
+    #: Set when the daily token budget stopped the batch before it claimed anything.
+    budget_exhausted: bool = False
 
     @property
     def busy(self) -> bool:
         return self.claimed > 0
 
     def __str__(self) -> str:
-        return (
+        base = (
             f"claimed={self.claimed} done={self.done} "
             f"requeued={self.requeued} failed={self.failed}"
         )
+        return f"{base} budget_exhausted=true" if self.budget_exhausted else base
 
 
 class Worker:
@@ -212,6 +216,21 @@ class Worker:
         loop instead would mean a worker driven by ``--once`` never recovers anything.
         """
         await self.reclaim_stale()
+
+        # The API checks the budget too, but the provider call happens *here*, so this is the
+        # only place the ceiling is actually a ceiling. Jobs already queued when the cap is hit
+        # stay queued rather than being failed: the budget resets at midnight, and discarding
+        # work a client legitimately submitted is worse than making it wait.
+        async with get_sessionmaker()() as session:
+            over, used, cap = await budget_exhausted(session, self.settings)
+        if over:
+            logger.warning(
+                "daily token budget exhausted (%d/%d) — claiming nothing; queued jobs wait "
+                "for the 00:00 UTC reset",
+                used,
+                cap,
+            )
+            return BatchResult(budget_exhausted=True)
 
         limit = max_jobs if max_jobs is not None else self.settings.worker_concurrency
         job_ids = await self.claim(limit)

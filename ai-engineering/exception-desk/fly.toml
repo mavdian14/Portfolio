@@ -1,0 +1,57 @@
+# Fly.io configuration.
+#
+# Two process groups from one image, which is the whole reason the api and the worker share a
+# Dockerfile: they cannot drift. The api serves HTTP; the worker has no inbound traffic at all
+# and exists to drain the queue.
+#
+#   fly deploy
+#   fly scale count api=1 worker=1
+#
+# `app` must be globally unique across Fly, so change it before the first deploy.
+
+app = "exception-desk-demo"
+primary_region = "yyz"  # Toronto
+
+[build]
+
+[env]
+  LLM_PROVIDER = "anthropic"
+  ENFORCE_API_KEY = "true"
+  LOG_LEVEL = "INFO"
+  # The bill ceiling. Small on purpose — this is a demo, and the failure mode being guarded
+  # against is a stranger with a loop, not a workload.
+  DAILY_TOKEN_CAP = "200000"
+
+[processes]
+  api = "uvicorn app.main:app --host 0.0.0.0 --port 8000"
+  # No HTTP service attached. A worker that accepts connections is a worker that will
+  # eventually be asked to answer one.
+  worker = "python -m app.pipeline.worker"
+
+[deploy]
+  # Migrations run once, in a one-off machine, before the new release takes traffic. Running
+  # them from the app's start command would mean every machine racing to migrate on boot.
+  release_command = "alembic upgrade head"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  processes = ["api"]
+  # The demo is idle most of the time. Suspending costs nothing and wakes on the next request.
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  interval = "15s"
+  timeout = "3s"
+  grace_period = "20s"
+  method = "GET"
+  path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+# Secrets are NOT set here — they go in via `fly secrets set`, so they never land in git:
+#   fly secrets set ANTHROPIC_API_KEY=sk-ant-...

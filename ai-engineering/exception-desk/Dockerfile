@@ -18,7 +18,14 @@ RUN pip install -e ".[anthropic,openai]"
 COPY alembic.ini ./
 COPY infra ./infra
 COPY evals ./evals
+COPY scripts ./scripts
 COPY ui ./ui
+
+# Score the golden set during the build. Two effects, both wanted: the image refuses to build
+# if the pipeline regresses, and a deployed instance ships with a real result for
+# `GET /evals/latest` instead of an empty page. It runs against the mock provider, so it costs
+# nothing and needs no key. Drop `--fail-under` to build a known-bad image deliberately.
+RUN python -m evals.run --fail-under 0.85
 
 # Run as a non-root user.
 RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /srv

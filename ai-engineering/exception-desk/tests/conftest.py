@@ -12,7 +12,8 @@ distinction is the whole reason migrations exist.
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 
 import pytest
 
@@ -21,7 +22,7 @@ TEST_DATABASE_URL = (
 )
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["LLM_PROVIDER"] = "mock"
-os.environ["PROMPT_VERSION"] = "v1"
+os.environ["PROMPT_VERSION"] = "v2"
 # Stream settings are read from the cached singleton, so they have to be set before the app
 # is imported. Short intervals keep the suite fast; the timeout is low so a stream that
 # should have closed fails the test instead of hanging it.
@@ -33,10 +34,15 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
+from app.api.deps import settings_dep  # noqa: E402
+from app.config import Settings  # noqa: E402
 from app.db.session import get_engine, get_sessionmaker  # noqa: E402
 from app.main import create_app  # noqa: E402
 
-TABLES = "exceptions, exception_evidence, decisions, llm_calls, ingest_jobs"
+TABLES = (
+    "exceptions, exception_evidence, decisions, llm_calls, ingest_jobs, "
+    "api_keys, api_key_usage"
+)
 
 
 @pytest.fixture(scope="session")
@@ -84,3 +90,30 @@ async def client(clean_tables: None) -> AsyncIterator[AsyncClient]:
         AsyncClient(transport=transport, base_url="http://test") as ac,
     ):
         yield ac
+
+
+@pytest.fixture
+def app_with(clean_tables: None) -> Callable[..., object]:
+    """Factory for a client whose settings are overridden for one test.
+
+    ``get_settings`` is cached and ``app.db.session`` builds its engine from the cached copy,
+    so tests that need different *behaviour* (enforcement on, a tiny budget, a results
+    directory under tmp_path) override the dependency rather than the environment. Changing
+    the environment mid-session would leak into every other test.
+    """
+
+    @asynccontextmanager
+    async def _make(**overrides: object) -> AsyncIterator[tuple[AsyncClient, Settings]]:
+        settings = Settings()
+        for name, value in overrides.items():
+            setattr(settings, name, value)
+        app = create_app()
+        app.dependency_overrides[settings_dep] = lambda: settings
+        transport = ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            AsyncClient(transport=transport, base_url="http://test") as ac,
+        ):
+            yield ac, settings
+
+    return _make

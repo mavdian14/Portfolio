@@ -20,7 +20,8 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import ClientDep, SessionDep, SettingsDep, require_api_key
+from app.api.deps import ClientDep, SessionDep, SettingsDep
+from app.api.ratelimit import require_api_key
 from app.config import Settings
 from app.db import repo
 from app.db.models import DecisionRow, ExceptionRow

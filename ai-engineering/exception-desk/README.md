@@ -4,11 +4,12 @@ An LLM-backed triage service for supply-chain exceptions. Inbound supplier email
 in; validated, evidence-backed records with a recommended action come out — and nothing gets committed
 until a human approves it.
 
-> **Status: week 3 of 4.** The build plan, data model, API contract and week-by-week done-criteria are
-> in [PLAN.md](PLAN.md). This README grows into the full project story by week 4.
+![The loop: queue a message, watch it triage live, read the verdict beside the tool results behind it, approve, and see what the approval executed.](docs/ui-demo.gif)
 
 **All inventory data is synthetic.** SKU codes, suppliers and figures are invented sample data — no real
-commercial data is included.
+commercial data is included. The four weeks of build decisions, the data model and the API contract are
+in [PLAN.md](PLAN.md); [DEPLOY.md](DEPLOY.md) covers putting it somewhere public, including what has and
+has not been verified.
 
 ---
 
@@ -27,7 +28,9 @@ commercial data is included.
 | `GET /healthz` · `GET /readyz` | ✅ liveness and database-reachable |
 | `python -m app.pipeline.worker` | ✅ the worker — claims jobs, retries, recovers orphans |
 | `ui/index.html` | ✅ a clickable page for the whole loop |
-| `GET /evals/latest` | ⏳ week 4 |
+| `GET /evals/latest` | ✅ the last golden-set run, with its failures and the caveat attached |
+| `python -m evals.run` | ✅ the harness — scores the pipeline, gates on the result |
+| `python -m scripts.mint_key` | ✅ mint / list / revoke demo keys |
 
 ## Run it
 
@@ -209,6 +212,76 @@ the rule out of the prompt, the mock cannot. `make_client` passes `settings.prom
 through for exactly that reason; without it a v2 run would still be graded by v1's rules and
 the comparison would be a lie.
 
+## The eval harness
+
+`evals/golden/` holds 55 hand-written cases — 40 triage, 15 edge — each carrying the fields a
+planner would act on.
+
+```bash
+python -m evals.run --fail-under 0.85     # CI gate: exits 1 below the threshold
+python -m evals.run --prompt-version v1   # score a different prompt set
+python -m evals.run --json                # machine-readable summary
+```
+
+**Scoring.** Exact match on `sku`, `severity`, `root_cause` and `requires_escalation`; ±20% on
+`weeks_of_cover` and `lead_time_impact_days`; and a hard fail on any **invented SKU** — a
+SKU-shaped token that is not in the master data, anywhere in the record, fails the case outright
+whatever the other fields say. A fabricated record that happens to get the severity right is
+still fabricated.
+
+It calls `pipeline.triage` directly rather than posting to the API: it measures the extraction
+rather than the transport, and it stays fast enough to run on every commit.
+
+### Results
+
+| prompt | overall | excl. offline gaps | severity | root cause | SKU | hard fails |
+| --- | --- | --- | --- | --- | --- | --- |
+| `v1` | 76.4% | 87.5% | 89.1% | 87.3% | 100% | 0 |
+| **`v2`** (default) | **87.3%** | **100%** | **100%** | 87.3% | 100% | 0 |
+
+One prompt change, **+10.9 points**, and every point of it is the severity field: v1 promoted a
+record to `critical` because the message said "zero on hand", and v2 reads the position instead.
+That is the argument for versioning prompts as files, made with numbers rather than asserted.
+
+### What these numbers are not
+
+The expectations and the offline provider were written by the same hand, and the provider is
+deterministic. **Against the mock, this figure measures the harness** — that the golden set
+parses, the scorer agrees with itself, and a code change that alters an answer shows up as a
+failure. It is a regression gate, not a quality measurement.
+
+Seven cases are excluded from the second column, and they are the honest part of the table: the
+offline provider has no classifier for `allocation_error` or `data_quality` at all, so it cannot
+answer them however good the harness is. Every run lists them by name rather than quietly
+dropping them. A number about extraction quality needs `--provider anthropic`.
+
+## The demo key
+
+A deployed demo points at a paid provider and anyone can reach it. Three checks, and **the order
+is the design**:
+
+1. **Authenticate** — is this a key we issued, and is it still live?
+2. **Rate limit** — how many requests has this key made in the current minute?
+3. **Budget** — how many tokens has the service spent today, across *every* key?
+
+All three run before a handler sees the request, which is the only place they can run and still
+be limits. The budget is checked a second time inside the worker, because that is where the
+provider call actually happens — a ceiling enforced only at the door is a ceiling the queue
+walks straight past.
+
+Keys live in a table rather than an environment variable: a shared secret in an env var cannot
+be rate-limited per caller. Only the **sha256** is stored, so a leaked database does not leak
+keys.
+
+```bash
+python -m scripts.mint_key --label "portfolio demo"   # printed once, never recoverable
+python -m scripts.mint_key --list
+python -m scripts.mint_key --revoke <id-prefix>
+```
+
+`DAILY_TOKEN_CAP` bounds the bill globally rather than per key, because the bill does not care
+which key spent it — five keys each staying under their own limit is not a bound.
+
 ## Design notes
 
 The decisions worth defending, and the alternatives rejected, are in [PLAN.md §3](PLAN.md). The short
@@ -225,7 +298,10 @@ version:
 - **Approving goes through the domain tool layer, not around it** — the same code path the model's
   read-only tools use, so there is one place where side effects happen and one place to audit.
 - **Evals run against the mock provider in CI.** Live evals cost money on every push and fail on
-  provider flakiness.
+  provider flakiness. The gate is on the whole set, not on the subset the provider can answer —
+  a threshold that can never be the thing that fails is decoration.
+- **Demo keys live in a table, not an env var** — only their hash, and the token budget is
+  global, because the bill is.
 
 ## Layout
 
@@ -235,15 +311,18 @@ app/
   llm/        provider clients (anthropic | openai | ollama | mock) behind one interface
   pipeline/   ingest → triage → cost accounting, and the worker that drives them
   db/         SQLAlchemy tables, every query in repo.py, Alembic migrations
-  api/        routers, dependency injection
-evals/        golden dataset + scorer (week 4)
+  api/        routers, dependency injection, the demo-key guardrails
+evals/        golden set + scorer + timestamped results
+scripts/      ops tools (mint a demo key)
 ui/           single static page, no build step — the clickable front end
+docs/         the demo GIF
 ```
 
-Three rules hold the structure together: **all SQL lives in `db/repo.py`** — no queries in route
-handlers; **`pipeline/triage.py` imports without FastAPI**, because `evals/run.py` calls it directly
-rather than over HTTP; and **`pipeline/worker.py` is the only module that loops**, so the API process
-never holds a long-running task.
+Four rules hold the structure together: **all SQL lives in `db/repo.py`** — no queries in route
+handlers; **`pipeline/triage.py` imports without FastAPI**, because `evals/run.py` calls it
+directly rather than over HTTP; **`pipeline/worker.py` is the only module that loops**, so the
+API process never holds a long-running task; and **`evals/` is a CLI, not an endpoint** — the
+API only reads the artefacts it writes, which is why `GET /evals/latest` cannot spend money.
 
 `triage()` is async. That is not decoration: the worker runs several jobs concurrently, and a
 synchronous pipeline would serialise them no matter how many coroutines wrapped it.
@@ -251,8 +330,37 @@ synchronous pipeline would serialise them no matter how many coroutines wrapped 
 ## Tests
 
 ```bash
-.venv/bin/pytest -q
+.venv/bin/pytest -q                       # 196 tests
+.venv/bin/ruff check app tests evals scripts
+.venv/bin/python -m evals.run --fail-under 0.85
 ```
+
+The suite runs the real Alembic migration against a test database rather than
+`metadata.create_all()`, so it verifies the migration and not just the models. CI runs all
+three commands with no provider SDK keys present, which is the point: the offline path is
+exercised on every push, and it costs nothing.
+
+## What I'd do differently at 100× volume
+
+- **`SKIP LOCKED` polling gives way to a real broker.** At a few jobs a second, polling a table
+  is the cheapest correct thing. At a few hundred, the claim query becomes the hottest row in
+  the database. The seam is already there — `repo.claim_next_job` is the only place that knows
+  how work is claimed.
+- **The SSE stream stops being per-connection polling.** It re-reads the row every 500 ms
+  because the API has nothing to subscribe to. At a thousand open tabs that is a thousand
+  queries every half-second for data that changes twice. `LISTEN/NOTIFY` or a pub/sub channel
+  turns the stream into an event consumer.
+- **Prompt versioning becomes prompt evaluation on every change.** Today a prompt change is
+  scored by running the harness by hand. At volume the golden set is the release gate — and the
+  table above is the reason that is worth building.
+- **The token budget becomes per-tenant rather than global.** A global cap is right for one
+  shared demo key and wrong for anything with customers: it means one tenant's spike stops
+  everyone.
+- **Cost accounting moves to the provider's own usage API.** `llm_calls` is a self-report. It is
+  accurate here because this service is the only caller; it stops being accurate the moment
+  anything else shares the key.
+- **The evidence table gets a retention policy.** It is the most valuable table in the schema
+  and the one that grows fastest — every tool result, verbatim, forever.
 
 ## Lineage
 

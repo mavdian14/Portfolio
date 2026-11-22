@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Annotated, TypeAlias
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
@@ -43,25 +43,9 @@ def llm_client(request: Request) -> BaseClient:
     return client
 
 
-async def require_api_key(
-    settings: Annotated[Settings, Depends(settings_dep)],
-    x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
-) -> None:
-    """Enforce the demo key when configured to.
-
-    Disabled by default so a fresh clone's curl examples work. Enabled in the deployed
-    environment, because an unauthenticated public endpoint that calls a paid API is a
-    bill waiting for a stranger with a loop.
-    """
-    if not settings.enforce_api_key:
-        return
-    if x_api_key != settings.demo_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="missing or invalid X-API-Key",
-            headers={"WWW-Authenticate": "ApiKey"},
-        )
-
+# The API-key dependency lives in `app.api.ratelimit` rather than here, because it needs a
+# database session and a settings object and this module is the one that provides them. Putting
+# it here would make ratelimit -> deps -> ratelimit a cycle.
 
 SessionDep: TypeAlias = Annotated[AsyncSession, Depends(db_session)]
 SettingsDep: TypeAlias = Annotated[Settings, Depends(settings_dep)]

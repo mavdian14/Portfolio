@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from httpx import AsyncClient
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.llm.mock import MockClient
 from app.pipeline.worker import Worker
 
@@ -48,7 +48,10 @@ async def test_triage_returns_a_grounded_record(client: AsyncClient) -> None:
     # ...and its provenance.
     p = body["provenance"]
     assert p["provider"] == "mock"
-    assert p["prompt_version"] == "v1"
+    # Read the configured version rather than hard-coding one: which prompt is default is a
+    # product decision that moves, and a test that pins it turns a prompt change into a
+    # spurious failure.
+    assert p["prompt_version"] == get_settings().prompt_version
     assert p["llm_calls"] >= 2  # the tool loop plus the extraction
     assert p["input_tokens"] > 0
 

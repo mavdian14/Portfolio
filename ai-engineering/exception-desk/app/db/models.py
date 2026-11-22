@@ -186,3 +186,62 @@ class IngestJobRow(Base):
     #: abandoned by a worker that died, and has to be reclaimed.
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+# --------------------------------------------------------------------------------------
+# Demo-key guardrails
+# --------------------------------------------------------------------------------------
+
+
+class ApiKeyRow(Base):
+    """A key that may call the API.
+
+    Only the **hash** is stored. A demo key that can be read back out of the database is a
+    demo key that leaks the moment the database does, and there is no operational reason to
+    hold the plaintext: verification is a hash comparison.
+    """
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    #: sha256 of the presented key, hex-encoded.
+    key_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    #: Per-key ceiling. The token budget is global (see `daily_token_cap`) because the bill
+    #: is global — one key with a loop costs the same whoever owns it.
+    requests_per_minute: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default="30"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def active(self) -> bool:
+        return self.revoked_at is None
+
+
+class ApiKeyUsageRow(Base):
+    """Request counts per key per fixed window.
+
+    A table rather than a process-local counter, because the API scales by adding processes
+    and an in-memory limiter would multiply the real limit by the number of them.
+    """
+
+    __tablename__ = "api_key_usage"
+
+    api_key_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("api_keys.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    #: Truncated to the minute — the window is fixed, not sliding. Fixed windows let a caller
+    #: burst to 2x the limit across a boundary; the alternative is a sliding log, which costs
+    #: a row per request to close a gap that does not matter for a demo key.
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    request_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )

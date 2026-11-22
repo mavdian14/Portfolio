@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
@@ -87,7 +88,7 @@ class MockClient(BaseClient):
         interrupt_after: int | None = None,
         fail_first_n_calls: int = 0,
         async_delay_s: float = 0.0,
-        prompt_version: str = "v1",
+        prompt_version: str = "v2",
     ) -> None:
         self.model = model or "mock"
         self.real_provider = real_provider
@@ -393,7 +394,7 @@ def _says_no_action(text: str) -> bool:
     return "no action" in low or "no concerns" in low or "look fine" in low
 
 
-def _severity_for(sku: str, text: str, version: str = "v1") -> Severity:
+def _severity_for(sku: str, text: str, version: str = "v2") -> Severity:
     """Business impact.
 
     Two calibrations, because that is precisely what prompt v2 changed:
@@ -433,20 +434,41 @@ def _severity_for(sku: str, text: str, version: str = "v1") -> Severity:
     return "medium"
 
 
+#: Demand language, as a regex rather than a word list. The useful signal is a phrase —
+#: "demand for LNS-142-330 is up 40%" — and a bare "demand" fires on almost every message.
+_DEMAND_SIGNAL = re.compile(
+    r"demand\b[^.]{0,60}?\b(?:up|above|double[d]?|spik\w*|surge\w*)\b"
+    r"|\b(?:double[d]? forecast|above forecast|spiking)\b",
+    re.IGNORECASE,
+)
+
+#: Slippage has to be material before it is the story. A two-day gap between quoted and
+#: observed is noise. Treating any non-zero gap as a supplier delay made the field fire on
+#: nearly every SKU, which is why the golden set scored it at 54% before this rule existed.
+_MATERIAL_SLIPPAGE_DAYS = 20
+
+
 def _root_cause_for(sku: str, text: str) -> RootCause:
+    """The primary driver, read off the message and the SKU's own numbers.
+
+    Order matters. An explicit statement about the forecast beats a demand phrase, because
+    "the forecast has been wrong" explains *why* demand surprised us. An assertion that
+    nothing needs doing beats both.
+    """
     rec = INVENTORY.get(sku)
     slip = (rec["actual_lt_p90_days"] - rec["quoted_lt_days"]) if rec else 0
     low = text.lower()
+
     if "forecast" in low and "wrong" in low:
         return "forecast_error"
-    if "double forecast" in low or "spiking" in low or "spike" in low or "demand came in" in low:
+    if _DEMAND_SIGNAL.search(low):
         return "demand_spike"
-    if "no action" in low:
+    if _says_no_action(low):
         return "none"
-    return "supplier_delay" if slip > 0 else "none"
+    return "supplier_delay" if slip >= _MATERIAL_SLIPPAGE_DAYS else "none"
 
 
-def mock_parse(schema: type[ModelT], prompt: str, version: str = "v1") -> Any:
+def mock_parse(schema: type[ModelT], prompt: str, version: str = "v2") -> Any:
     """Deterministic, schema-valid answers so offline runs exercise real validation.
 
     Values are read from the domain records, so the extraction agrees with the tool

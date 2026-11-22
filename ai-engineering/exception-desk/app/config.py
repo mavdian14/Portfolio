@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     request_timeout_s: float = 60.0
 
     # -- pipeline ----------------------------------------------------------
-    prompt_version: str = "v1"
+    prompt_version: str = "v2"
     max_tokens_per_record: int = 2048
     max_tool_rounds: int = 4
     repair_attempts: int = 2
@@ -78,11 +78,24 @@ class Settings(BaseSettings):
     #: Who a decision is attributed to when the caller sends no X-Reviewer header.
     default_reviewer: str = "demo-reviewer"
 
+    # -- demo-key guardrails ------------------------------------------------
+    #: Hard ceiling on tokens (input + output) the service will spend in a UTC day, summed
+    #: across every key. Zero disables it. The deploy sets this small on purpose.
+    daily_token_cap: int = 200_000
+    #: Request ceiling applied to keys minted without an explicit one.
+    default_requests_per_minute: int = 30
+
+    # -- evals ---------------------------------------------------------------
+    #: Where `evals/run.py` writes results. The harness is a CLI; the API only reads the
+    #: newest file, and this path is the entire coupling between them.
+    evals_results_dir: str = "evals/results"
+
     # -- service -----------------------------------------------------------
     log_level: str = "INFO"
-    demo_api_key: str = "change-me"
     #: Off by default so the README's curl examples work against a fresh clone. Turned on
     #: in the deployed environment — a public endpoint with no key is somebody else's bill.
+    #: Keys themselves live in the `api_keys` table (see `scripts/mint_key.py`), not here:
+    #: a shared secret in an environment variable cannot be rate-limited per caller.
     enforce_api_key: bool = False
 
     @property

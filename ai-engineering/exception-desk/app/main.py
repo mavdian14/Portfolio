@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app import __version__
+from app.api import evals as evals_router
 from app.api import exceptions as exceptions_router
 from app.api import ops as ops_router
 from app.config import get_settings
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
 
     app.include_router(ops_router.router)
     app.include_router(exceptions_router.router)
+    app.include_router(evals_router.router)
 
     # Served from the same origin as the API so the page needs no CORS dance and no build
     # step. `include_in_schema=False` keeps it out of the API docs.

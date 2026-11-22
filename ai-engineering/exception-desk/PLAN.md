@@ -4,15 +4,15 @@
 > validated, evidence-backed records with a recommended action — and nothing gets committed until a
 > human approves it.
 
-Status: **week 3 of 4** · Location: `ai-engineering/exception-desk/` (promote to a standalone repo once
-it has a green eval run, a Compose one-liner, and a live URL)
+Status: **complete — all four weeks** · Location: `ai-engineering/exception-desk/` (promote to a
+standalone repo once it is deployed; the eval run is green and the Compose one-liner works)
 
 | Week | Scope | State |
 | --- | --- | --- |
 | 1 | Domain + provider layers, migrations, `POST /triage` | ✅ done |
 | 2 | `POST /exceptions`, worker, `SKIP LOCKED`, backoff, recovery | ✅ done |
-| 3 | SSE stream, human decision endpoint, prompt versioning | ⏳ next |
-| 4 | Eval harness, deploy, UI, README story | ⏳ |
+| 3 | SSE stream, human decision endpoint, prompt versioning | ✅ done |
+| 4 | Eval harness + golden set, demo-key guardrails, deploy prep, UI, README | ✅ done |
 
 Week 2 added one column and two indexes beyond this plan (`locked_at`, and a partial unique index
 enforcing one active job per exception). Both were driven by failure modes the plan did not name:
@@ -353,6 +353,18 @@ check — any SKU in the output that is not in `INVENTORY` fails the case outrig
 Reported: accuracy per field, p50/p95 latency, cost per case, and a regression gate
 (`--fail-under 0.85`) that CI runs against the **mock** provider. Live runs are on demand.
 
+**As built** (55 cases, `evals/README.md` has the detail):
+
+| prompt | overall | excl. offline gaps | severity | root cause |
+| --- | --- | --- | --- | --- |
+| `v1` | 76.4% | 87.5% | 89.1% | 87.3% |
+| `v2` | 87.3% | 100% | 100% | 87.3% |
+
+The 10.9-point gap between the two versions is the whole point of §9, and it lands entirely in
+the severity field. Seven cases are excluded as structural offline gaps — the mock has no
+`allocation_error` or `data_quality` classifier — and are named in every run rather than
+silently dropped. The gate is on the **whole set**, so it can actually fail.
+
 ## 11. Four weeks, with done-criteria
 
 | Week | Build | Done when | State |
@@ -360,13 +372,23 @@ Reported: accuracy per field, p50/p95 latency, cost per case, and a regression g
 | 1 | Promote `domain/` + `llm/`; Postgres in Compose; Alembic; FastAPI skeleton; `POST /triage` against the mock | Compose comes up and a record comes back with evidence rows persisted | ✅ |
 | 2 | `POST /exceptions` + worker + `SKIP LOCKED` claim + idempotency + cost accounting | The same text posted twice returns `duplicate: true` and creates one row; a forced provider failure retries and then succeeds | ✅ |
 | 3 | SSE stream, decision endpoint, prompt versioning, `ui/index.html` | You can watch a triage stream live, approve it, and the decision is audited — including what the approval executed | ✅ |
-| 4 | Eval harness + golden set, Compose polish, deploy + demo key, README | A stranger opens the URL, watches a triage, approves one, and the README shows a pass rate | ⏳ |
+| 4 | Eval harness + golden set, Compose polish, deploy + demo key, README | A stranger opens the URL, watches a triage, approves one, and the README shows a pass rate | ✅ |
 
 Week 3 shipped: `POST /exceptions/{id}/decision` (approve / edit / reject, one per record,
 executing through the domain tool layer and storing the result), `GET /exceptions/{id}/stream`
 (status-only SSE at ~500 ms, one session per poll), prompt **v2** (severity from the numbers
 rather than the wording), `GET /prompts`, and a clickable single-page UI. Migration
 `0003_decision_execution` adds `executed_tool` / `executed_result` to `decisions`.
+
+Week 4 shipped: `evals/golden/` (55 cases), `evals/run.py` with a `--fail-under` gate,
+`GET /evals/latest`, migration `0004_api_key_guardrails` (per-key rate limiting plus a global
+daily token budget, enforced at the API *and* in the worker), `scripts/mint_key.py`,
+`DEPLOY.md` + `fly.toml`, and the README story with the demo GIF and the results table.
+
+**The done-criterion is met except for the URL.** "A stranger opens the URL" needs a cloud
+account and a provider key, which is the user's call rather than the author's — so the deploy is
+prepared and documented rather than performed. DEPLOY.md states exactly which parts are verified
+by execution and which are not.
 
 ## 12. The README a hiring manager reads
 
@@ -396,3 +418,15 @@ rather than the wording), `GET /prompts`, and a clickable single-page UI. Migrat
 8. **Installing pgvector and building a vector table.** Extension only; M2 gets the table.
 9. **Synthetic data that is too clean.** `data/generate.py` must produce multi-SKU notes, missing dates,
    and at least one supplier email with no SKU at all, or the queue and the edge cases go untested.
+10. **A checker that excludes the field it is checking.** The invented-SKU scan joined the `sku`
+    field with the prose and then filtered the `sku` field's own value back out, to avoid
+    double-reporting it — which meant the most likely place to find a fabricated part number was
+    the one place the check could not see. Caught by a unit test asserting the hard fail fires.
+11. **A gap marker that hides the finding.** Five cases where v1 got severity wrong were initially
+    marked `offline_gap`, which excluded them from the gate — so the eval would have reported a
+    clean 100% while the prompt was demonstrably wrong, and the version comparison that is the
+    point of the whole exercise would have shown nothing. A gap must mean *the provider cannot
+    answer this*, not *this fails*. If a marker can absorb a regression, it will.
+12. **A gate measured over a subset that always passes.** Related, and worth stating separately:
+    gating on the gap-excluded subset would have produced a threshold that could never be the
+    thing that failed. Gate on the number you would put in the README.
