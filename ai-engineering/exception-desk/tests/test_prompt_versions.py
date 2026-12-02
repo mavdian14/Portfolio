@@ -56,15 +56,33 @@ def test_every_version_is_complete() -> None:
             assert prompt_exists(name, version), f"{name}.{version}.md is missing"
 
 
-def test_both_versions_are_available() -> None:
-    assert available_versions("triage_system") == ["v1", "v2"]
-    assert "triage_extract.v2" in available_prompts()
+def test_the_shipped_versions_are_available() -> None:
+    """v1 is the historical baseline, v2 the first measured one, v3 the current."""
+    assert available_versions("triage_system") == ["v1", "v2", "v3"]
+    assert "triage_extract.v3" in available_prompts()
 
 
 def test_the_versions_genuinely_differ() -> None:
-    """If v2 were a copy of v1 the comparison would prove nothing."""
+    """A version that is a copy of its predecessor makes the comparison meaningless."""
     for name in ("triage_system", "triage_extract"):
-        assert load_prompt(name, "v1") != load_prompt(name, "v2"), f"{name} v1 and v2 are identical"
+        assert load_prompt(name, "v1") != load_prompt(name, "v2"), f"{name} v1 and v2 identical"
+        assert load_prompt(name, "v2") != load_prompt(name, "v3"), f"{name} v2 and v3 identical"
+
+
+def test_v3_specifies_the_unresolved_sentinel() -> None:
+    """Regression from a live run: GPT returned "No SKU identified", "No SKU provided" and the
+    empty string across three cases, because the prompt never said what to put."""
+    assert "`UNKNOWN`" in load_prompt("triage_extract", "v3")
+    assert "No SKU identified" in load_prompt("triage_extract", "v3")
+
+
+def test_v3_makes_the_no_action_reading_salient() -> None:
+    """Both models assigned a cause to messages that reported no problem, and raised low to
+    medium. `none` and `low` existed in the rubric but lost to more interesting-sounding
+    answers."""
+    extract = load_prompt("triage_extract", "v3")
+    assert "`none` is the correct value when nothing needs doing" in extract
+    assert "`low` is a real answer" in extract
 
 
 def test_v2_forbids_the_keyword_shortcut() -> None:

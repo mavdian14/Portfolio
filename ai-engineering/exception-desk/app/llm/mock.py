@@ -417,7 +417,10 @@ def _severity_for(sku: str, text: str, version: str = "v2") -> Severity:
     cover = cover_weeks(rec)
     slip = rec["actual_lt_p90_days"] - rec["quoted_lt_days"]
 
-    if version == "v2":
+    if version != "v1":
+        # v2 and later calibrate from the numbers. Written as "not v1" rather than "== v2" so a
+        # new version inherits the correct behaviour instead of silently falling through to the
+        # keyword promotions — which is what v3 did until this was noticed.
         if cover <= 0.5 and slip >= 20:
             return "critical"
         if cover < 2.0 or slip >= 20:

@@ -339,6 +339,28 @@ written to `exceptions.prompt_version` and every `llm_calls` row. Editing a prom
 never an edit in place. That is what lets the README say, with data: *"v2 raised severity accuracy
 from 0.78 to 0.91 and cost 12% more per case."*
 
+**As measured.** The loop was run end to end against `gpt-5.6-terra`, 55 cases, v2 against v3:
+
+| field | v2 | v3 | delta |
+| --- | --- | --- | --- |
+| `sku` | 89.1% | 94.5% | +5.5 |
+| `severity` | 85.5% | 89.1% | +3.6 |
+| `root_cause` | 87.3% | 85.5% | −1.8 |
+| case accuracy | 65.5% | 70.9% | **+5.5** |
+
+v3 specified the `UNKNOWN` sentinel and made the no-action reading salient. It gained three fields
+and **lost one** — the model now answers `none` for messages that name no SKU, where the golden set
+expects `data_quality`. A version comparison that only ever shows improvement is not measuring
+anything; this one caught a regression the author would otherwise have shipped as a clean win.
+
+Two things the live runs taught that no amount of offline testing could:
+
+- **The offline provider was measuring itself.** It derives answers from the domain master data
+  rather than from the prompt, so it held at 100% on the gated set for the life of the project while
+  the extraction template was not passing the tool results to the model at all.
+- **A model id is a moving target.** `claude-sonnet-4-5` was retired on 2026-11-30 and every call
+  began returning 404. Only a live call reveals that.
+
 ## 10. Eval harness
 
 ```

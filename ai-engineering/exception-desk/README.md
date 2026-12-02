@@ -234,12 +234,44 @@ rather than the transport, and it stays fast enough to run on every commit.
 
 ### Results — against a real model
 
-The number that matters. Same 55 cases, same scorer, two providers:
+The number that matters. Same 55 cases, same scorer:
 
-| provider | model | case accuracy | gated | SKU | severity | root cause | escalate | cover | slippage | $/case |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| anthropic | `claude-sonnet-5-5` | 56.4% | 56.3% | 98.2% | 85.5% | 65.5% | 100% | 98.0% | 94.0% | $0.038 |
-| **openai** | `gpt-5.6-terra` | **65.5%** | **68.8%** | 89.1% | 85.5% | 87.3% | 100% | 96.0% | 92.0% | $0.018 |
+| provider | prompt | model | case accuracy | gated | SKU | severity | root cause | escalate | cover | slippage | $/case |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| anthropic | v2 | `claude-sonnet-5-5` | 56.4% | 56.3% | 98.2% | 85.5% | 65.5% | 100% | 98.0% | 94.0% | $0.038 |
+| openai | v2 | `gpt-5.6-terra` | 65.5% | 68.8% | 89.1% | 85.5% | 87.3% | 100% | 96.0% | 92.0% | $0.018 |
+| **openai** | **v3** | `gpt-5.6-terra` | **70.9%** | **72.9%** | 94.5% | 89.1% | 85.5% | 100% | 96.0% | 90.0% | $0.019 |
+
+### The prompt-version loop, measured
+
+This is the thing the whole eval harness exists for, and it now has a real result rather than an
+assertion. v3 added two clarifications to v2 — both of them responses to what the live runs
+found — and was measured against v2 on the same 55 cases:
+
+| field | v2 | v3 | delta |
+| --- | --- | --- | --- |
+| `sku` | 89.1% | **94.5%** | **+5.5** |
+| `severity` | 85.5% | **89.1%** | **+3.6** |
+| `root_cause` | 87.3% | 85.5% | −1.8 |
+| `lead_time_impact_days` | 92.0% | 90.0% | −2.0 |
+| **case accuracy** | 65.5% | **70.9%** | **+5.5** |
+
+What v3 changed:
+
+- **It specifies the `UNKNOWN` sentinel.** v2 never said what to put when a message names no
+  part, so the model produced `"No SKU identified"`, `"No SKU provided"` and `""` across three
+  cases. This is the +5.5 on `sku`, and it was a one-line contract fix.
+- **It makes the no-action reading salient.** `none` and `low` existed in v2's rubric but lost
+  to more interesting-sounding answers.
+
+**And it over-corrected.** `root_cause` went *down*, because the model now returns `none` for
+messages that name no SKU — where the golden set expects `data_quality`, on the reasoning that
+a message which cannot be acted on is itself a data problem. That is a genuine ambiguity in the
+domain rather than a bug in either version, and it is exactly the kind of thing a version
+comparison is supposed to surface: a prompt change that improves three fields and quietly
+degrades a fourth. Without the eval it would have looked like a clean win.
+
+Neither prompt reaches the 0.85 gate yet.
 
 Neither reaches the 0.85 gate, and that is the honest result: **the pipeline extracts evidence
 faithfully and classifies causes imperfectly.** Both models nail `requires_escalation` and both

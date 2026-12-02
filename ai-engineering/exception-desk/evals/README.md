@@ -59,10 +59,16 @@ issue holds stock. `none` — nothing needs doing.
 
 Against a real model — the number that matters:
 
-| provider | model | case accuracy | gated | SKU | severity | root cause | escalate | cover | slippage | $/case |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| anthropic | `claude-sonnet-5-5` | 56.4% | 56.3% | 98.2% | 85.5% | 65.5% | 100% | 98.0% | 94.0% | $0.038 |
-| openai | `gpt-5.6-terra` | 65.5% | 68.8% | 89.1% | 85.5% | 87.3% | 100% | 96.0% | 92.0% | $0.018 |
+| provider | prompt | model | case accuracy | gated | SKU | severity | root cause | escalate | cover | slippage | $/case |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| anthropic | v2 | `claude-sonnet-5-5` | 56.4% | 56.3% | 98.2% | 85.5% | 65.5% | 100% | 98.0% | 94.0% | $0.038 |
+| openai | v2 | `gpt-5.6-terra` | 65.5% | 68.8% | 89.1% | 85.5% | 87.3% | 100% | 96.0% | 92.0% | $0.018 |
+| openai | v3 | `gpt-5.6-terra` | 70.9% | 72.9% | 94.5% | 89.1% | 85.5% | 100% | 96.0% | 90.0% | $0.019 |
+
+v3 against v2 on the same 55 cases: **+5.5 points on `sku`** (it specifies the `UNKNOWN` sentinel,
+which v2 never did), **+3.6 on `severity`**, and **−1.8 on `root_cause`** — it over-corrected, and
+now answers `none` for messages that name no SKU where the golden set expects `data_quality`. Net
+**+5.5 case accuracy**. A comparison that only ever shows gains is not measuring anything.
 
 Against the mock, kept for contrast:
 
