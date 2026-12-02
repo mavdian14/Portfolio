@@ -57,13 +57,24 @@ issue holds stock. `none` — nothing needs doing.
 
 ## Results
 
+Against a real model — the number that matters:
+
+| provider | model | case accuracy | gated | SKU | severity | root cause | escalate | cover | slippage | $/case |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| anthropic | `claude-sonnet-5-5` | 56.4% | 56.3% | 98.2% | 85.5% | 65.5% | 100% | 98.0% | 94.0% | $0.038 |
+| openai | `gpt-5.6-terra` | 65.5% | 68.8% | 89.1% | 85.5% | 87.3% | 100% | 96.0% | 92.0% | $0.018 |
+
+Against the mock, kept for contrast:
+
 | prompt | overall | excl. offline gaps | severity | root cause | SKU | hard fails |
 | --- | --- | --- | --- | --- | --- | --- |
 | `v1` | 76.4% | 87.5% | 89.1% | 87.3% | 100% | 0 |
-| **`v2`** (default) | **87.3%** | **100%** | **100%** | 87.3% | 100% | 0 |
+| `v2` | 87.3% | 100% | 100% | 87.3% | 100% | 0 |
 
-One prompt change, +10.9 points, all of it in `severity`: v1 promotes a record to `critical` when
-the message says "zero on hand", and v2 reads the position instead.
+Read the second table as a cautionary tale rather than a result. The offline provider derives its
+answers from the domain master data, not from the prompt — so it scored 100% on the gated set
+while the extraction template was **not passing the tool results to the model at all**. Only the
+live run found that, and only because the model said so in its own rationale.
 
 ## What the number means, and what it does not
 

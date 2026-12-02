@@ -15,9 +15,15 @@ written on, so `docker build` has never executed — `fly deploy` will be the fi
 the image. Everything the Dockerfile copies has been checked to exist, and the eval command it
 runs in the build is the same one that passes locally, but that is reasoning, not evidence.
 
-**Not verified: a live provider.** Every run in this repository is against the mock, because
-there is no API key in the environment and spending money is not something to do on someone
-else's behalf. `LLM_PROVIDER=anthropic` has never actually been exercised end to end.
+**Verified since: a live provider.** `claude-sonnet-5-5` and `gpt-5.6-terra` have now both been
+run end to end against all 55 golden cases, and the numbers are in the README. Doing so was worth
+it for reasons beyond the score: it found that the extraction prompt was not passing the tool
+results to the model at all, a bug that had survived since week 1 and that no amount of offline
+testing could surface.
+
+**Still not verified: the deployed environment.** Nobody has run `fly deploy` against this
+repository. The image, the release command, the process groups and the managed Postgres are
+reasoned about rather than exercised — so expect the first deploy to find something.
 
 The commands below are the steps a deploy would take, in order, with the reasoning attached —
 not a transcript of a deploy that happened.

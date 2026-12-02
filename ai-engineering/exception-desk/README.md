@@ -232,28 +232,51 @@ still fabricated.
 It calls `pipeline.triage` directly rather than posting to the API: it measures the extraction
 rather than the transport, and it stays fast enough to run on every commit.
 
-### Results
+### Results — against a real model
+
+The number that matters. Same 55 cases, same scorer, two providers:
+
+| provider | model | case accuracy | gated | SKU | severity | root cause | escalate | cover | slippage | $/case |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| anthropic | `claude-sonnet-5-5` | 56.4% | 56.3% | 98.2% | 85.5% | 65.5% | 100% | 98.0% | 94.0% | $0.038 |
+| **openai** | `gpt-5.6-terra` | **65.5%** | **68.8%** | 89.1% | 85.5% | 87.3% | 100% | 96.0% | 92.0% | $0.018 |
+
+Neither reaches the 0.85 gate, and that is the honest result: **the pipeline extracts evidence
+faithfully and classifies causes imperfectly.** Both models nail `requires_escalation` and both
+are strong on the two numeric fields, which are the ones the tool results supply directly. Where
+they diverge is `root_cause` — 87% for GPT against 65% for Claude — and that is a judgement call
+the prompt leaves genuinely open.
+
+Three weaknesses the live runs exposed, all still open:
+
+- **`root_cause: none` is under-used.** Given a message that says nothing needs doing, both
+  models assign a cause rather than `none`, and often raise severity from `low` to `medium`. The
+  prompt defines `none` but does not make the "nothing to do" reading salient.
+- **The `UNKNOWN` sentinel is not specified.** Asked for a SKU on a message naming no part, GPT
+  returned `"No SKU identified"`, `"No SKU provided"` and `""` — three different non-answers. The
+  prompt never says what to put. The offline provider and the golden set both assume `UNKNOWN`.
+- **Multi-SKU messages resolve by inventory order, not by subject.** Documented in the edge cases;
+  both models pick the wrong part roughly as often as the pipeline does.
+
+### Results — against the mock
+
+Kept for contrast, and worth reading as a cautionary tale.
 
 | prompt | overall | excl. offline gaps | severity | root cause | SKU | hard fails |
 | --- | --- | --- | --- | --- | --- | --- |
 | `v1` | 76.4% | 87.5% | 89.1% | 87.3% | 100% | 0 |
-| **`v2`** (default) | **87.3%** | **100%** | **100%** | 87.3% | 100% | 0 |
+| `v2` | 87.3% | 100% | 100% | 87.3% | 100% | 0 |
 
-One prompt change, **+10.9 points**, and every point of it is the severity field: v1 promoted a
-record to `critical` because the message said "zero on hand", and v2 reads the position instead.
-That is the argument for versioning prompts as files, made with numbers rather than asserted.
+**These numbers are not a quality measurement, and the live runs proved it the hard way.** The
+offline provider reads its answers from the domain master data rather than from the prompt — so
+for the whole life of this project it scored 100% on the gated set while the extraction prompt
+was **not passing the tool results to the model at all**. Both templates were missing their
+`{evidence}` placeholder. Every numeric field came back 0 against a real model, and the offline
+eval could not see it, because the mock never needed the evidence to be there.
 
-### What these numbers are not
-
-The expectations and the offline provider were written by the same hand, and the provider is
-deterministic. **Against the mock, this figure measures the harness** — that the golden set
-parses, the scorer agrees with itself, and a code change that alters an answer shows up as a
-failure. It is a regression gate, not a quality measurement.
-
-Seven cases are excluded from the second column, and they are the honest part of the table: the
-offline provider has no classifier for `allocation_error` or `data_quality` at all, so it cannot
-answer them however good the harness is. Every run lists them by name rather than quietly
-dropping them. A number about extraction quality needs `--provider anthropic`.
+That bug is fixed (`render()` now raises on a supplied value the template does not use), but the
+lesson stands: a deterministic stand-in that derives its answers from a different source than the
+real thing is measuring itself. The mock is a regression gate. It is not evidence.
 
 ## The demo key
 
