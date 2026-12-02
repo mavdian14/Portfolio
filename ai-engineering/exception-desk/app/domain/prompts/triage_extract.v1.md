@@ -12,10 +12,15 @@ of the message. Where the message and the tools disagree, the tools win.
 - `lead_time_impact_days` — the `slippage_days` figure from `get_lead_time`; 0 if none.
 - `recommended_action` — one concrete next action, imperative voice. Name the PO or the
   quantity where the tool results give you one.
-- `requires_escalation` — true only if the decision sits above a planner.
+- `requires_escalation` — `true` when `severity` is `critical` or `high`, `false` otherwise.
+  Do not judge this separately from severity: the two are the same call.
 - `confidence` — 0.0-1.0. Lower it when the message names no SKU, names several, or the
   tool results are ambiguous.
 - `rationale` — two sentences citing the specific tool results this decision rests on.
+
+Tool results gathered in this conversation:
+
+{evidence}
 
 Message:
 

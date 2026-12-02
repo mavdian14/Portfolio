@@ -328,6 +328,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--concurrency", type=int, default=4, help="cases scored at once (default 4)"
     )
     parser.add_argument("--case", default=None, help="run one case id only")
+    parser.add_argument(
+        "--ids",
+        default=None,
+        metavar="A,B,C",
+        help=(
+            "run only these case ids. A full live run against a local model is hours of "
+            "wall-clock, so a representative subset is the practical unit."
+        ),
+    )
     parser.add_argument("--json", action="store_true", help="print the summary as JSON")
     parser.add_argument("--no-write", action="store_true", help="do not write to evals/results/")
     return parser
@@ -346,6 +355,25 @@ async def main_async(args: argparse.Namespace) -> int:
         cases = [(g, c) for g, c in cases if c["id"] == args.case]
         if not cases:
             raise SystemExit(f"no such case: {args.case}")
+
+    if args.ids:
+        wanted = {i.strip() for i in args.ids.split(",") if i.strip()}
+        found = {c["id"] for _, c in cases}
+        missing = wanted - found
+        if missing:
+            raise SystemExit(f"no such case(s): {', '.join(sorted(missing))}")
+        cases = [(g, c) for g, c in cases if c["id"] in wanted]
+
+    if settings.llm_provider == "ollama" and args.concurrency > 1:
+        # Ollama serves one slot by default, so concurrent cases do not overlap — they queue,
+        # and each request's timeout clock runs while it waits. Measured: concurrency 2 turned
+        # a 527s success into twelve 22-minute timeouts.
+        print(
+            f"  warning: LLM_PROVIDER=ollama with --concurrency {args.concurrency}. A local "
+            "server usually serialises into one slot, so concurrent cases queue and time out. "
+            "Use --concurrency 1 unless OLLAMA_NUM_PARALLEL is raised.",
+            file=sys.stderr,
+        )
 
     semaphore = asyncio.Semaphore(max(args.concurrency, 1))
     results = await asyncio.gather(

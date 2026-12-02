@@ -143,6 +143,8 @@ class AnthropicClient(BaseClient):
         import anthropic  # imported lazily so the mock path needs no SDK installed
 
         self.model = model or "claude-sonnet-4-5"
+        # Kept on the instance so tests can assert the configured value actually arrived.
+        self.timeout = timeout
         # max_retries=0: app.llm.retry owns the retry policy, so it is visible and testable.
         self.client = anthropic.Anthropic(
             api_key=api_key or None, timeout=timeout, max_retries=max_retries

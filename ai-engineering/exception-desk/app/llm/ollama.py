@@ -35,7 +35,9 @@ class OllamaClient(OpenAIClient):
     ) -> None:
         self.base_url = base_url
         # Local models are slower than hosted ones; the default timeout is deliberately
-        # longer than the hosted clients'.
+        # longer than the hosted clients'. Kept on the instance so tests can assert the
+        # configured value arrived — the bug this guards against was a timeout that never
+        # reached the client at all.
         super().__init__(
             model or "qwen3:8b",
             api_key="not-needed",

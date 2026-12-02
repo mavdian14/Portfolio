@@ -115,6 +115,13 @@ class BaseClient:
 
     provider: str = "base"
     model: str = ""
+    #: Per-request timeout in seconds. Declared here rather than only on the subclasses because
+    #: `make_client` returns this type, and a caller — or a test — reasonably wants to inspect
+    #: the configuration that was passed through. A provider that silently ignores the setting
+    #: is the bug this makes visible.
+    timeout: float = 0.0
+    #: Set only by the local provider, which overrides the hosted base URL.
+    base_url: str | None = None
 
     # -- structured output -------------------------------------------------------------
     def structured(

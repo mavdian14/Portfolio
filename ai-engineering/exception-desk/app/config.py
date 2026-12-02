@@ -36,7 +36,11 @@ class Settings(BaseSettings):
     llm_provider: Provider = "mock"
 
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-sonnet-4-5"
+    #: `claude-sonnet-4-5` was retired on 2026-11-30 and every call to it now 404s. The model
+    #: id is a moving target, so it lives in configuration rather than in code, and
+    #: `python -m evals.run --provider anthropic --case t01` is the cheapest way to find out
+    #: it has moved again.
+    anthropic_model: str = "claude-sonnet-5-5"
 
     openai_api_key: str = ""
     openai_model: str = "gpt-5.6-terra"
@@ -45,6 +49,11 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen3:8b"
 
     request_timeout_s: float = 60.0
+    #: Local inference is a different latency regime: an 8B model on a laptop generates on the
+    #: order of 10 tokens/second, so one call with a 1024-token completion budget can run past
+    #: two minutes and a tool-loop round with a large prompt past four. Separate from
+    #: `request_timeout_s` so raising it does not loosen the hosted clients.
+    ollama_timeout_s: float = 300.0
 
     # -- pipeline ----------------------------------------------------------
     prompt_version: str = "v2"

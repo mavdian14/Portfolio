@@ -10,6 +10,7 @@ versions and compare.
 
 from __future__ import annotations
 
+import string
 from functools import lru_cache
 
 from app.config import PROMPTS_DIR
@@ -59,8 +60,24 @@ def render(name: str, version: str, **values: object) -> str:
 
     Deliberately ``str.format`` and not a template engine: a prompt that needs logic
     belongs in code, not in a text file.
+
+    A supplied value the template does **not** use is an error, not something to ignore.
+    ``str.format`` drops extra keyword arguments silently, so an extraction template that had
+    lost its ``{evidence}`` placeholder rendered perfectly while the tool results the model was
+    told to rely on never reached it. Every numeric field came back 0 and severity fell to
+    ``medium``, and it survived 200+ tests and a 100%-gated offline eval — because the mock
+    reads its answers from the domain data rather than from the prompt, so it never needed the
+    evidence to be there. Only a live model noticed, and only because it said so in its own
+    rationale.
     """
     template = load_prompt(name, version)
+    used = {field for _, field, _, _ in string.Formatter().parse(template) if field}
+    unused = set(values) - used
+    if unused:
+        raise KeyError(
+            f"prompt {name}.{version} does not use {sorted(unused)}; it uses {sorted(used)}. "
+            "A placeholder dropped from the template leaves the supplied value silently unused."
+        )
     try:
         return template.format(**values)
     except KeyError as exc:

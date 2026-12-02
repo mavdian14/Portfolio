@@ -137,6 +137,42 @@ def test_no_sku_message_that_needs_nothing_reports_no_action() -> None:
     assert parsed.severity == "low"
 
 
+def test_a_sku_in_the_evidence_does_not_leak_into_a_message_that_names_none() -> None:
+    """Regression: the extraction template now carries the tool results, and `first_sku` scans
+    the whole prompt — so a message naming no part was resolved to whichever SKU the tool loop
+    happened to probe. The SKU has to come from what the sender wrote.
+    """
+    note = "The supplier has not replied about anything at all this week."
+    prompt = render(
+        "triage_extract",
+        "v2",
+        message=note,
+        evidence='- get_sku_status({"sku": "CHR-M4K25-RGB"}) -> [ok] {"weeks_of_cover": 0.0}',
+    )
+    assert "CHR-M4K25-RGB" in prompt, "the evidence must actually be in the prompt"
+    parsed = mock_parse(InventoryException, prompt)
+    assert parsed.sku == "UNKNOWN"
+
+
+def test_the_extraction_template_carries_the_evidence() -> None:
+    """Regression: both extraction templates dropped `{evidence}` while telling the model to
+    rely on the tool results. Every numeric field came back 0 and severity fell to medium —
+    and the offline provider could not notice, because it reads the domain data rather than
+    the prompt. Only a live model surfaced it, by saying so in its rationale.
+    """
+    prompt = render(
+        "triage_extract", "v2", message="anything", evidence="EVIDENCE-MARKER-12345"
+    )
+    assert "EVIDENCE-MARKER-12345" in prompt
+
+
+def test_render_refuses_a_value_the_template_does_not_use() -> None:
+    """The guard that would have caught the above at week one. `str.format` silently ignores
+    extra keyword arguments, so a dropped placeholder fails silently and completely."""
+    with pytest.raises(KeyError, match="does not use"):
+        render("triage_system", "v2", evidence="unused")
+
+
 def test_no_sku_message_that_needs_something_still_reports_a_data_problem() -> None:
     note = "Requesting a forecast update for Q1 to reserve capacity."
     prompt = render("triage_extract", "v1", message=note, evidence="(none)")

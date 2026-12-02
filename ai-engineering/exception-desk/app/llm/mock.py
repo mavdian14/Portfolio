@@ -474,11 +474,14 @@ def mock_parse(schema: type[ModelT], prompt: str, version: str = "v2") -> Any:
     Values are read from the domain records, so the extraction agrees with the tool
     results gathered in the same run.
     """
-    sku = first_sku(prompt)
+    # Classify on the message, never on the prompt that carries it. That rule now covers the
+    # evidence block too: `first_sku` over the whole prompt reads a SKU out of the *tool
+    # results*, so a message naming no part at all came back with one — the opposite of the
+    # UNKNOWN the pipeline is supposed to report.
+    message = message_from_prompt(prompt)
+    sku = first_sku(message)
     known = sku is not None
     sku = sku or "UNKNOWN"
-    # Classify on the message, never on the prompt that carries it.
-    message = message_from_prompt(prompt)
 
     if schema is InventoryException:
         rec = INVENTORY.get(sku, {})

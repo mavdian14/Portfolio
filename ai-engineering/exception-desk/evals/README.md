@@ -40,10 +40,20 @@ correct rather than circular. `tests/test_golden_set.py` re-derives them on ever
 a SKU's on-hand or lead time fails the suite with a message about drift instead of looking like
 a pipeline regression.
 
-Judgement fields (`severity`, `root_cause`) are written by hand against the rubric stated at the
-top of the authoring script, which restates what the extraction prompts ask for. They are **not**
-copied from the provider's implementation. Where the two disagree, that is the finding — the
-`v1` severity column below is exactly that.
+Judgement fields (`severity`, `root_cause`) are written by hand against the rubric restated
+below, which is what the extraction prompts ask for. They are **not** copied from any
+provider's implementation. Where the two disagree, that is the finding — and a live run against
+a real model is the only way to find it.
+
+**Severity rubric.** `critical` — cover <= 0.5 weeks, or a committed date is stated at risk and
+cover < 2.0. `high` — cover < 2.0, or slippage >= 20 days. `low` — nothing needs doing and cover
+>= 2.0 and slippage < 20. `medium` — otherwise.
+
+**Root-cause rubric.** `supplier_delay` — slippage >= 20 days, or the supplier pushed a date.
+`demand_spike` — demand above forecast and driving the gap. `forecast_error` — the forecast
+itself has been wrong. `data_quality` — wrong price, missing part number, conflicting records.
+`allocation_error` — allocations exceed supply and that is the driver. `quality_hold` — a quality
+issue holds stock. `none` — nothing needs doing.
 
 ## Results
 

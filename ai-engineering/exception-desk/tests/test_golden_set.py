@@ -98,6 +98,27 @@ def test_escalation_follows_from_severity(cases: list[tuple[str, dict]]) -> None
         )
 
 
+def test_no_case_message_names_a_sku_that_does_not_exist(
+    cases: list[tuple[str, dict]],
+) -> None:
+    """A message naming a part that is not in the master data invites the pipeline to report
+    one. Case t25 said `CHR-CP4415-RGB` while the master data says `CHR-CP4415`, so a model
+    that read the message faithfully was scored as having fabricated a SKU — the eval punished
+    correct behaviour for a typo in the eval.
+
+    e08 is exempt: it deliberately names a fabricated part to test that the record does not
+    echo it back.
+    """
+    for _, case in cases:
+        if case["id"] == "e08":
+            continue
+        found = invented_skus(case["raw_text"])
+        assert not found, (
+            f"{case['id']} names {found}, which is not in the master data — "
+            "fix the case text or add the SKU"
+        )
+
+
 def test_offline_gaps_are_declared_with_a_reason(cases: list[tuple[str, dict]]) -> None:
     """A gap without a reason is indistinguishable from a case someone could not be bothered
     to fix, and the report is only useful if that distinction is preserved."""

@@ -159,6 +159,8 @@ class OpenAIClient(BaseClient):
         import openai
 
         self.model = model or "gpt-5.6-terra"
+        # Kept on the instance so tests can assert the configured value actually arrived.
+        self.timeout = timeout
         client_kwargs: dict[str, Any] = {
             "timeout": timeout,
             "max_retries": max_retries,

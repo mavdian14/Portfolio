@@ -96,6 +96,11 @@ def make_client(
         return OllamaClient(
             model=model or settings.ollama_model,
             base_url=settings.ollama_base_url,
+            # Passed explicitly. Leaving it out meant the client silently used its own default
+            # and neither REQUEST_TIMEOUT_S nor OLLAMA_TIMEOUT_S did anything for this provider
+            # — a configuration hole that only presents as a mysterious timeout on a slow
+            # machine, which is the worst way for a config bug to present.
+            timeout=settings.ollama_timeout_s,
         )
 
     raise ValueError(f"unknown provider {provider!r}")
