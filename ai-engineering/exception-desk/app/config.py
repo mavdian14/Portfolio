@@ -56,7 +56,9 @@ class Settings(BaseSettings):
     ollama_timeout_s: float = 300.0
 
     # -- pipeline ----------------------------------------------------------
-    prompt_version: str = "v2"
+    #: v3 measured +5.5 points over v2 on 55 cases against gpt-5.6-terra (README). v2 stays on
+    #: disk as the baseline it was measured against.
+    prompt_version: str = "v3"
     max_tokens_per_record: int = 2048
     max_tool_rounds: int = 4
     repair_attempts: int = 2

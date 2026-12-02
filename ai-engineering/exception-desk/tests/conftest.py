@@ -22,7 +22,7 @@ TEST_DATABASE_URL = (
 )
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["LLM_PROVIDER"] = "mock"
-os.environ["PROMPT_VERSION"] = "v2"
+os.environ["PROMPT_VERSION"] = "v3"
 # Stream settings are read from the cached singleton, so they have to be set before the app
 # is imported. Short intervals keep the suite fast; the timeout is low so a stream that
 # should have closed fails the test instead of hanging it.
