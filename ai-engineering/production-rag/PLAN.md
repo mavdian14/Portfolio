@@ -3,7 +3,14 @@
 > Ask a policy question in plain language, get an answer with the passages it came from.
 > Every answer cites its sources, and the retriever is measured rather than asserted.
 
-Status: **planned** · Location: `ai-engineering/production-rag/` · Follows `exception-desk` (Month 1)
+Status: **week 1 of 4 complete** · Location: `ai-engineering/production-rag/` · Follows `exception-desk` (Month 1)
+
+Week 1 shipped the corpus, the structural chunker, the `documents`/`chunks` schema (migration
+`0001_initial_schema`) and `POST /documents`. Measured on the real corpus: **7 documents,
+450 chunks, 662,816 characters**, with heading paths nesting four levels deep. Two design
+corrections came out of running it against real documents rather than fixtures, and both are
+recorded in the README: leaf-per-chunk fragmentation (112 of 519 chunks under 100 tokens) and
+contentless containers absorbing their children's identity.
 
 ---
 
@@ -116,16 +123,10 @@ production-rag/
 │       ├── session.py
 │       └── migrations/
 ├── corpus/                       ← real, openly-licensed documents, committed as markdown
-│   ├── ATTRIBUTION.md            ← source, licence and required attribution, per document
-│   ├── uk-01-supply-chains-resilience-framework.md
-│   ├── uk-02-critical-imports-and-supply-chains-strategy.md
-│   ├── uk-03-global-supply-chains-foresight.md
-│   ├── uk-04-sourcing-playbook.md
-│   ├── uk-05-economic-financial-standing-of-suppliers.md
-│   ├── uk-06-supply-chain-resilience-against-ransomware.md
-│   ├── uk-07-knowledge-assets-in-procurement.md
-│   ├── us-01-nist-sp-800-161r1-c-scrm.md
-│   └── ...
+│   ├── sources.py                ← the manifest: source URL, licence, attribution
+│   ├── fetch.py                  ← fetch and convert to markdown (re-runnable)
+│   ├── ATTRIBUTION.md            ← generated from sources.py
+│   └── uk-01..uk-07*.md          ← 7 documents, 662,816 characters, 450 chunks
 ├── evals/
 │   ├── golden/retrieval_cases.jsonl
 │   ├── run.py
@@ -297,7 +298,7 @@ push gets disabled within a fortnight.
 
 | Week | Build | Done when |
 | --- | --- | --- |
-| 1 | Corpus, structural chunker, `documents` + `chunks` schema, migration, `POST /documents` | A document ingests, chunks on its own headings, and comes back with the right heading paths |
+| 1 | ~~Corpus, structural chunker, `documents` + `chunks` schema, migration, `POST /documents`~~ | ✅ **Done** — 7 documents / 450 chunks ingested; paths nest four deep; 58 tests pass |
 | 2 | Embedding providers, HNSW index, `POST /search`, `GET /documents` | A query returns ranked chunks with real scores, and a re-ingest is a no-op |
 | 3 | `POST /ask` with citations, answer grounding, refusal when the corpus does not cover it | An answer cites checkable passages, and a question outside the corpus is refused rather than guessed at |
 | 4 | Query set, eval harness with the gate, `GET /evals/latest`, README | The retriever has a recall@5 number, and the README says what it is |

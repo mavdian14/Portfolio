@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+.env
+*.env
+!.env.example
+
+# Eval results are regenerated, not source. Keeping them would put a large JSON blob in the
+# history for every run and invite reading a stale number as a current one.
+evals/results/
