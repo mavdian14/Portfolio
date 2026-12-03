@@ -90,6 +90,53 @@ class IngestResult(BaseModel):
     duplicate: bool
 
 
+class SearchRequest(BaseModel):
+    """A retrieval query.
+
+    `k` is optional and bounded by the server rather than trusted from the client: an unbounded
+    `k` is a denial-of-service vector dressed as a feature request, and the ceiling is a setting.
+    """
+
+    query: str = Field(min_length=1, max_length=2000)
+    k: int | None = Field(default=None, ge=1)
+
+
+class SearchHit(BaseModel):
+    """One retrieved chunk, with everything a citation needs.
+
+    Provenance travels with the hit rather than being looked up separately: this corpus is
+    redistributed publicly, so an answer should be able to state where its evidence came from
+    and under what terms without a second request.
+    """
+
+    rank: int
+    score: float = Field(description="Cosine similarity; higher is closer.")
+    chunk_id: int
+    document_id: uuid.UUID
+    document_title: str
+    doc_version: str | None
+    publisher: str | None
+    licence: str | None
+    source_url: str | None
+    heading_path: str
+    text: str
+    token_count: int
+
+
+class SearchResponse(BaseModel):
+    query: str
+    k: int
+    embedding_model: str
+    latency_ms: int
+    result_count: int
+    #: The id of the row in `queries`, so a result can be looked up afterwards.
+    query_id: int | None
+    #: Set when the search could not have worked — an empty index, or vectors from another model.
+    #: Distinguishes "nothing matched" from "nothing could have matched".
+    warning: str | None
+    results: list[SearchHit]
+
+
 __all__ = [
     "ChunkOut",
     "DocumentCreate",
@@ -97,4 +144,7 @@ __all__ = [
     "DocumentListOut",
     "DocumentOut",
     "IngestResult",
+    "SearchHit",
+    "SearchRequest",
+    "SearchResponse",
 ]

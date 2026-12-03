@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import documents, ops
+from app.api import documents, ops, search
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(ops.router)
     app.include_router(documents.router)
+    app.include_router(search.router)
     return app
 
 

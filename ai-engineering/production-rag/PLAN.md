@@ -3,14 +3,20 @@
 > Ask a policy question in plain language, get an answer with the passages it came from.
 > Every answer cites its sources, and the retriever is measured rather than asserted.
 
-Status: **week 1 of 4 complete** · Location: `ai-engineering/production-rag/` · Follows `exception-desk` (Month 1)
+Status: **weeks 1–2 of 4 complete** · Location: `ai-engineering/production-rag/` · Follows `exception-desk` (Month 1)
 
-Week 1 shipped the corpus, the structural chunker, the `documents`/`chunks` schema (migration
+**Week 1** shipped the corpus, the structural chunker, the `documents`/`chunks` schema (migration
 `0001_initial_schema`) and `POST /documents`. Measured on the real corpus: **7 documents,
 450 chunks, 662,816 characters**, with heading paths nesting four levels deep. Two design
 corrections came out of running it against real documents rather than fixtures, and both are
 recorded in the README: leaf-per-chunk fragmentation (112 of 519 chunks under 100 tokens) and
 contentless containers absorbing their children's identity.
+
+**Week 2** shipped the embedding provider abstraction (local / openai / ollama), the HNSW index
+and the query log (migration `0002_retrieval`), and `POST /search`. 92 tests. The measurement
+worth carrying forward is in §9a: the deterministic local embedder is lexical, and running real
+questions through it produced a reproducible failure — a question naming a rare term loses to a
+passage sharing several common ones.
 
 ---
 
@@ -294,12 +300,50 @@ model; scoring the retriever measures the system.
 argument as Month 1: a gate that cannot fail is decoration, and a live embedding call on every
 push gets disabled within a fortnight.
 
+## 9a. The two embedders, measured against each other
+
+The deterministic `local` embedder is lexical — signed feature hashing over word unigrams and
+bigrams — and it exists so the suite and CI run with no key, no network and no spend. It is not
+semantic, and the gap is measurable rather than theoretical.
+
+Five questions, the same 450-chunk index, embedded once with each model. "Correct" means the top
+hit is from the document that should answer the question.
+
+| Question | `local-hash-v1-768` | `nomic-embed-text@768` |
+| --- | --- | --- |
+| economic and financial standing of a supplier | Sourcing Playbook — *partial* | ✅ EFS guidance |
+| options for improving supply chain resilience | Critical Imports — *partial* | ✅ Resilience Framework |
+| ransomware risk in the supply chain | ❌ ransomware document absent | ✅ ransomware guidance |
+| stockpiling and strategic reserves | ❌ insolvency planning | ✅ Resilience Framework |
+| onshoring production | ❌ outsourcing pilots | ❌ outsourcing pilots |
+
+**The lexical failure.** `"ransomware"` alone ranks the ransomware document first; the full
+question does not. Every term contributes equally to the cosine, so a passage sharing four
+*common* terms (`supply`, `chain`, `risk`) outscores a passage containing one *rare* term
+(`ransomware`). Absent IDF weighting, the more natural the question, the worse it does — and the
+natural phrasing is what a user types.
+
+**The semantic failure, which matters more.** A real model fixes three of four lexical misses and
+misses the fourth differently: it answers a question about **onshoring** with passages about
+**outsourcing**. Neighbours in embedding space, opposites in meaning. Semantic retrieval does not
+fail by returning unrelated text; it fails by returning *plausibly related* text, at visibly lower
+confidence (0.59, against 0.83 for the questions it got right). That is the failure a retrieval
+evaluation exists to catch, and it is why week 4 measures retrieval rather than trusting it.
+
+**Not fixed here, deliberately.** The local embedder is a test stand-in, not the production path,
+and "add IDF weighting and see" without a measurement is the guessing this project rejects. Both
+defects are recorded with named causes and plausible fixes — inverse document frequency or hybrid
+BM25 fusion for the first, a reranker for the second — which is what §3 deferred them for.
+
+Five questions is a demonstration, not an evaluation. The standing caveat applies: a high score
+against the deterministic embedder would prove the harness works, not that retrieval is good.
+
 ## 10. Four weeks, with done-criteria
 
 | Week | Build | Done when |
 | --- | --- | --- |
 | 1 | ~~Corpus, structural chunker, `documents` + `chunks` schema, migration, `POST /documents`~~ | ✅ **Done** — 7 documents / 450 chunks ingested; paths nest four deep; 58 tests pass |
-| 2 | Embedding providers, HNSW index, `POST /search`, `GET /documents` | A query returns ranked chunks with real scores, and a re-ingest is a no-op |
+| 2 | ~~Embedding providers, HNSW index, `POST /search`, `GET /documents`~~ | ✅ **Done** — 450 chunks embedded; HNSW with `vector_cosine_ops`; search returns ranked hits with provenance and logs every query |
 | 3 | `POST /ask` with citations, answer grounding, refusal when the corpus does not cover it | An answer cites checkable passages, and a question outside the corpus is refused rather than guessed at |
 | 4 | Query set, eval harness with the gate, `GET /evals/latest`, README | The retriever has a recall@5 number, and the README says what it is |
 

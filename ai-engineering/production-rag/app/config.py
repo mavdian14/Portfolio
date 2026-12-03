@@ -49,11 +49,25 @@ class Settings(BaseSettings):
     # Trailing paragraphs repeated at the start of the next piece when a section must be split.
     chunk_overlap_paragraphs: int = 1
 
-    # --- embedding (used from week 2) ------------------------------------------------------
+    # --- embedding -------------------------------------------------------------------------
     embedding_provider: Literal["local", "openai", "ollama"] = "local"
-    embedding_model: str = "local-hash-v1"
+    # None means "whatever this provider's own default is" — see `embedding.DEFAULT_MODELS`.
+    # A single global default cannot be right for three providers: defaulting to the local
+    # model's name would mean selecting `openai` and asking for a model that does not exist.
+    embedding_model: str | None = None
     embedding_dim: int = EMBEDDING_DIM
     embedding_batch_size: int = 64
+    # Generous, because a local model on CPU is slow and a timeout tuned for a hosted API is
+    # not generous for a laptop.
+    embedding_timeout_s: float = 120.0
+    ollama_base_url: str = "http://localhost:11434"
+
+    # --- retrieval -------------------------------------------------------------------------
+    search_default_k: int = 5
+    search_max_k: int = 50
+    # Record every query and its hits. On by default: this is the table that makes "why did it
+    # miss?" answerable after the fact, and it is cheap next to the embedding call.
+    log_queries: bool = True
 
     # --- ingest ---------------------------------------------------------------------------
     # A document longer than this is rejected rather than silently truncated. The largest

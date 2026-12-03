@@ -14,6 +14,7 @@ from sqlalchemy import (
     BigInteger,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -114,4 +115,66 @@ class Chunk(Base):
         return f"<Chunk {self.id} ordinal={self.ordinal} path={self.heading_path[:40]!r}>"
 
 
-__all__ = ["Base", "Chunk", "Document"]
+class Query(Base):
+    """One search request, and what it cost.
+
+    A log, not a cache. The first question about a retrieval service that returned something
+    useless is "what did it actually return, and in what order?" — and by then the request is
+    long gone. Recording it makes that answerable after the fact rather than only during a live
+    debug, which is the same argument as Month 1's evidence table.
+    """
+
+    __tablename__ = "queries"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    top_k: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: Which embedder answered this query. A query embedded with a different model than the
+    #: corpus is the failure this column exists to make visible.
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+    result_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: Time in the retrieval itself — embedding the query plus the vector search. Excludes the
+    #: request's own overhead, so it is comparable across runs.
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    hits: Mapped[list[RetrievalHit]] = relationship(
+        back_populates="query", cascade="all, delete-orphan", order_by="RetrievalHit.rank"
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<Query {self.id} k={self.top_k} results={self.result_count}>"
+
+
+class RetrievalHit(Base):
+    """One chunk returned by one query, at one rank."""
+
+    __tablename__ = "retrieval_hits"
+    __table_args__ = (
+        # Rank is unique per query: two chunks cannot both be the third result. This is what
+        # makes the ordering a fact about the table rather than a convention in the code.
+        UniqueConstraint("query_id", "rank", name="uq_retrieval_hits_query_rank"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    query_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("queries.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    chunk_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: Cosine similarity, so higher is better. Stored as a float rather than the raw distance
+    #: because "how good was this match?" is the question being asked of it.
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+
+    query: Mapped[Query] = relationship(back_populates="hits")
+    chunk: Mapped[Chunk] = relationship()
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"<RetrievalHit query={self.query_id} rank={self.rank} score={self.score:.3f}>"
+
+
+__all__ = ["Base", "Chunk", "Document", "Query", "RetrievalHit"]

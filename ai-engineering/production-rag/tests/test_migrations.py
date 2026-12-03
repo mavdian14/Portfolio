@@ -59,7 +59,7 @@ def test_upgrade_creates_the_expected_schema(scratch_database: str):
     assert result.returncode == 0, result.stderr
 
     tables = _tables()
-    assert {"alembic_version", "documents", "chunks"} <= tables
+    assert {"alembic_version", "documents", "chunks", "queries", "retrieval_hits"} <= tables
 
 
 def test_the_vector_extension_is_installed_and_the_column_is_a_vector(scratch_database: str):
@@ -86,6 +86,33 @@ def test_the_content_hash_uniqueness_constraint_exists(scratch_database: str):
         ).fetchall()
     names = {row[0] for row in constraints}
     assert "uq_documents_content_hash" in names
+
+
+def test_the_hnsw_index_is_created_with_the_matching_operator_class(scratch_database: str):
+    """The index is raw DDL rather than something `create_all` would produce, so nothing else in
+    the suite would notice if it went missing — and a missing index does not fail, it just makes
+    every search a sequential scan.
+
+    The operator class matters as much as the index: the retriever orders by `<=>` (cosine), and
+    an index built for `vector_l2_ops` would simply not be used. Correct results, silent
+    full-table scan, no error anywhere.
+    """
+    with psycopg.connect(MIGRATION_DSN, autocommit=True) as connection:
+        definition = connection.execute(
+            "SELECT indexdef FROM pg_indexes "
+            "WHERE tablename = 'chunks' AND indexname = 'ix_chunks_embedding_hnsw'"
+        ).fetchone()
+    assert definition is not None, "the HNSW index was not created"
+    assert "hnsw" in definition[0]
+    assert "vector_cosine_ops" in definition[0]
+
+
+def test_the_retrieval_tables_exist(scratch_database: str):
+    with psycopg.connect(MIGRATION_DSN, autocommit=True) as connection:
+        tables = connection.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+        ).fetchall()
+    assert {"queries", "retrieval_hits"} <= {row[0] for row in tables}
 
 
 def test_downgrade_leaves_nothing_behind(scratch_database: str):

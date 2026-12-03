@@ -26,8 +26,10 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine  # noqa: E402
 
+from app.config import EMBEDDING_DIM  # noqa: E402
 from app.db.models import Base  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
+from app.embedding.local import LocalHashEmbedder  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -51,7 +53,13 @@ async def clean_tables(schema: None) -> AsyncIterator[None]:
     """
     yield
     async with SessionLocal() as session:
-        await session.execute(text("TRUNCATE chunks, documents RESTART IDENTITY CASCADE"))
+        # `retrieval_hits` and `queries` are named explicitly rather than left to CASCADE: a
+        # cascade from `chunks` would clear the hits but leave the parent `queries` rows behind,
+        # and a leaked row there would make a later `count_queries` assertion pass for the wrong
+        # reason.
+        await session.execute(
+            text("TRUNCATE retrieval_hits, queries, chunks, documents RESTART IDENTITY CASCADE")
+        )
         await session.commit()
 
 
@@ -70,3 +78,64 @@ async def session() -> AsyncIterator[AsyncSession]:
     """A database session for tests that drive the pipeline directly."""
     async with SessionLocal() as db_session:
         yield db_session
+
+
+@pytest.fixture
+def embedder() -> LocalHashEmbedder:
+    """The deterministic local embedder, so retrieval tests need no key and no network."""
+    return LocalHashEmbedder(dim=EMBEDDING_DIM)
+
+
+#: A small corpus with deliberate lexical overlap, for testing ranking. Two passages about
+#: freight authority with different thresholds, and one unrelated passage, so that "did it rank
+#: the right one first" has a defensible right answer.
+FREIGHT_DOC = (
+    "# Expedite and Freight Authority\n"
+    "\n"
+    "This note sets out who may authorise expedited freight.\n"
+    "\n"
+    "## 5.3 Authority thresholds\n"
+    "Air freight above five thousand pounds requires the Supply Chain Manager's approval. "
+    "Below that threshold the category lead may approve expedited freight.\n"
+)
+
+STOCK_DOC = (
+    "# Stockholding Policy\n"
+    "\n"
+    "## 2.1 Strategic reserves\n"
+    "Strategic reserves of critical components may be held where lead time variability "
+    "justifies the holding cost. Stockpiling decisions require a business case.\n"
+)
+
+RANSOMWARE_DOC = (
+    "# Supply Chain Security\n"
+    "\n"
+    "## 1.1 Minimum standards\n"
+    "Suppliers must demonstrate ransomware prevention and recovery controls, evidenced by "
+    "independent audit or external accreditation.\n"
+)
+
+
+@pytest.fixture
+async def corpus(session: AsyncSession) -> AsyncIterator[dict[str, str]]:
+    """Ingest the three sample documents and embed them with the local embedder.
+
+    Embedded here rather than in each test because every retrieval test needs an index to search,
+    and building one per test would triple the suite's runtime for no extra coverage.
+    """
+    from app.pipeline.embed import embed_pending
+    from app.pipeline.ingest import ingest_document
+
+    ids: dict[str, str] = {}
+    for key, (title, body) in {
+        "freight": ("Expedite and Freight Authority", FREIGHT_DOC),
+        "stock": ("Stockholding Policy", STOCK_DOC),
+        "security": ("Supply Chain Security", RANSOMWARE_DOC),
+    }.items():
+        outcome = await ingest_document(
+            session, title=title, text=body, source_path=f"corpus/{key}.md"
+        )
+        ids[key] = str(outcome.document_id)
+
+    await embed_pending(session, LocalHashEmbedder(dim=EMBEDDING_DIM))
+    yield ids
